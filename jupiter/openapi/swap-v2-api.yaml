@@ -1,0 +1,405 @@
+openapi: 3.0.3
+info:
+  title: Jupiter Swap v2 Router API
+  version: 2.0.0
+  description: |
+    Jupiter Router API v2 - Build Transaction endpoint.
+    Returns raw swap instructions for building custom transactions in a single call.
+
+servers:
+  - url: https://api.jup.ag/swap/v2
+    description: Paid tier API endpoint
+  - url: https://lite-api.jup.ag/swap/v2
+    description: Free tier API endpoint with rate limits
+
+paths:
+  /build:
+    get:
+      operationId: BuildGet
+      tags:
+        - Swap
+      summary: build
+      description: |
+        Get a swap quote with raw instructions for building custom transactions.
+        This combines the quote and instructions steps into a single call.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: inputMint
+          in: query
+          required: true
+          description: The mint address of the input token
+          schema:
+            type: string
+        - name: outputMint
+          in: query
+          required: true
+          description: The mint address of the output token
+          schema:
+            type: string
+        - name: amount
+          in: query
+          required: true
+          description: The amount to swap in the smallest unit of the input token
+          schema:
+            type: string
+        - name: taker
+          in: query
+          required: true
+          description: Public key of the user initiating the swap
+          schema:
+            type: string
+        - name: slippageBps
+          in: query
+          required: false
+          description: >
+            Slippage tolerance in basis points, as a number (e.g. "50"),
+            or "rtse" for real-time slippage estimation. Defaults to 50.
+          schema:
+            type: string
+        - name: mode
+          in: query
+          required: false
+          description: Quoting mode. "fast" trades quote optimality for reduced latency.
+          schema:
+            type: string
+            enum:
+              - fast
+        - name: dexes
+          in: query
+          required: false
+          description: Comma-separated list of DEXes to restrict routing to. Mutually exclusive with excludeDexes.
+          schema:
+            type: string
+        - name: excludeDexes
+          in: query
+          required: false
+          description: Comma-separated list of DEXes to exclude. Mutually exclusive with dexes.
+          schema:
+            type: string
+        - name: platformFeeBps
+          in: query
+          required: false
+          description: Platform fee in basis points. If positive, feeAccount is required.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+        - name: feeAccount
+          in: query
+          required: false
+          description: Token account to collect platform fees. Required if platformFeeBps is positive.
+          schema:
+            type: string
+        - name: maxAccounts
+          in: query
+          required: false
+          description: Maximum number of accounts for the swap route. Defaults to 64.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 64
+            default: 64
+        - name: maxBytes
+          in: query
+          required: false
+          description: >
+            Target maximum transaction size in bytes, leaving room for your
+            own instructions. Counts the bare swap only. A Dynamic Swap (JIT)
+            step is kept only if the transaction still fits. v0 only (400
+            with transactionVersion=1).
+          schema:
+            type: integer
+        - name: dynamicSwap
+          in: query
+          required: false
+          description: >
+            Allow Dynamic Swap (JIT): a route step whose split across
+            candidate venues is decided onchain at execution time, using live
+            pool state. Defaults to true. Pass false to opt out. Compute units
+            at execution can differ from simulation on routes with a Dynamic
+            Swap step.
+          schema:
+            type: boolean
+            default: true
+        - name: payer
+          in: query
+          required: false
+          description: Account that pays transaction fees and rent. Defaults to taker when not passed in.
+          schema:
+            type: string
+        - name: wrapAndUnwrapSol
+          in: query
+          required: false
+          description: Whether to wrap/unwrap SOL. Defaults to true.
+          schema:
+            type: boolean
+            default: true
+        - name: destinationTokenAccount
+          in: query
+          required: false
+          description: SPL token account to receive output tokens. Mutually exclusive with nativeDestinationAccount.
+          schema:
+            type: string
+        - name: nativeDestinationAccount
+          in: query
+          required: false
+          description: Native SOL account to receive output. Mutually exclusive with destinationTokenAccount.
+          schema:
+            type: string
+        - name: blockhashSlotsToExpiry
+          in: query
+          required: false
+          description: Number of slots until the blockhash expires. Defaults to 150.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 300
+            default: 150
+        - name: tipAmount
+          in: query
+          required: false
+          description: SOL tip amount in lamports. Adds a tip instruction for use with /submit.
+          schema:
+            type: string
+        - name: computeUnitPricePercentile
+          in: query
+          required: false
+          description: >
+            Percentile of compute unit price to use, as a number (0-10000
+            basis points), or a named level: "medium" (25th), "high"
+            (50th), "veryHigh" (75th).
+          schema:
+            type: string
+        - name: transactionVersion
+          in: query
+          required: false
+          description: Solana transaction version to build, 0 or 1. Defaults to 0. 1 returns v1 instructions (no lookup tables, computeBudgetInstructions is empty; use computeUnitPrice on the message config).
+          schema:
+            type: integer
+            enum:
+              - 0
+              - 1
+            default: 0
+      responses:
+        '200':
+          description: Quote with raw swap instructions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /program-id-to-label:
+    get:
+      operationId: ProgramIdToLabelGet
+      tags:
+        - Swap
+      summary: program-id-to-label
+      description: |
+        Returns a hash, which key is the program id and value is the label.
+        This is used to help map error from transaction by identifying the fault program id.
+        This can be used in conjunction with the `excludeDexes` or `dexes` parameter.
+      responses:
+        '200':
+          description: Default response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+
+  schemas:
+    AccountMeta:
+      type: object
+      required:
+        - pubkey
+        - isSigner
+        - isWritable
+      properties:
+        pubkey:
+          type: string
+        isSigner:
+          type: boolean
+        isWritable:
+          type: boolean
+
+    Instruction:
+      type: object
+      required:
+        - programId
+        - accounts
+        - data
+      properties:
+        programId:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountMeta'
+        data:
+          type: string
+
+    SwapInfoV2:
+      type: object
+      required:
+        - ammKey
+        - inputMint
+        - outputMint
+        - inAmount
+        - outAmount
+      properties:
+        ammKey:
+          type: string
+        label:
+          type: string
+        inputMint:
+          type: string
+        outputMint:
+          type: string
+        inAmount:
+          type: string
+        outAmount:
+          type: string
+
+    CandidateSwapV2:
+      type: object
+      description: >
+        A candidate venue of a Dynamic Swap (JIT) step. outAmount and bps are
+        from the quote; the split that executes is chosen onchain.
+      properties:
+        ammKey:
+          type: string
+        label:
+          type: string
+        outAmount:
+          type: string
+        bps:
+          type: number
+          description: >
+            Share of this hop's input, in basis points. A step's candidates
+            add up to the step's own bps; 0 means the quote did not use that
+            candidate.
+
+    RoutePlanStepV2:
+      type: object
+      required:
+        - swapInfo
+      properties:
+        swapInfo:
+          $ref: '#/components/schemas/SwapInfoV2'
+        percent:
+          type: number
+        bps:
+          type: number
+        usdValue:
+          type: number
+        candidateSwaps:
+          type: array
+          description: >
+            Only on a Dynamic Swap (JIT) step (swapInfo.ammKey is
+            DynamicSwap11111111111111111111111111111112, which is not a real
+            account). The candidate venues the split is chosen from onchain.
+          items:
+            $ref: '#/components/schemas/CandidateSwapV2'
+
+    BlockhashWithMetadata:
+      type: object
+      properties:
+        blockhash:
+          type: array
+          items:
+            type: integer
+        lastValidBlockHeight:
+          type: integer
+        fetchedAt:
+          $ref: '#/components/schemas/BlockhashFetchedAt'
+
+    BlockhashFetchedAt:
+      type: object
+      description: Server timestamp at which the blockhash was fetched.
+      properties:
+        secs_since_epoch:
+          type: integer
+          format: int64
+        nanos_since_epoch:
+          type: integer
+          format: int64
+
+    BuildResponse:
+      type: object
+      properties:
+        inputMint:
+          type: string
+        outputMint:
+          type: string
+        inAmount:
+          type: string
+        outAmount:
+          type: string
+        otherAmountThreshold:
+          type: string
+          description: Minimum output amount after slippage
+        swapMode:
+          type: string
+        slippageBps:
+          type: number
+        routePlan:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoutePlanStepV2'
+        computeBudgetInstructions:
+          type: array
+          description: Compute unit price instruction (does not include compute unit limit)
+          items:
+            $ref: '#/components/schemas/Instruction'
+        setupInstructions:
+          type: array
+          description: Pre-swap setup instructions (e.g. create ATAs)
+          items:
+            $ref: '#/components/schemas/Instruction'
+        swapInstruction:
+          $ref: '#/components/schemas/Instruction'
+        cleanupInstruction:
+          description: Post-swap cleanup instruction
+          $ref: '#/components/schemas/Instruction'
+        otherInstructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Instruction'
+        tipInstruction:
+          $ref: '#/components/schemas/Instruction'
+        addressesByLookupTableAddress:
+          type: object
+          description: Address lookup table mappings for v0 transactions
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        blockhashWithMetadata:
+          $ref: '#/components/schemas/BlockhashWithMetadata'
+        transactionVersion:
+          type: integer
+        computeUnitPrice:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: integer
